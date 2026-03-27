@@ -16,12 +16,13 @@ from textual.widgets import (
 from textual.containers import Horizontal, Vertical
 from textual.binding import Binding
 
-from llm_management.view_helpers import (
+from tui.view_helpers import (
     fmt_bytes,
     framework_dir_line,
     framework_info_lines,
     model_profile_label,
 )
+from tui.system_screen import SystemScreen
 
 
 # ---------------------------------------------------------------------------
@@ -1254,6 +1255,7 @@ class FrameworkDetailScreen(Screen):
 
 class LlmScreen(Screen):
     COMMANDS = [
+        "/system",
         "/ollama",
         "/llamacpp",
         "/refresh",
@@ -1285,7 +1287,7 @@ class LlmScreen(Screen):
                     yield Static("", id="llm-summary-llamacpp", classes="llm-summary-panel")
                 yield Static("", id="llm-system-summary", classes="llm-summary-panel")
                 yield Static(
-                    "/ollama\n/llamacpp\n/refresh\n/back",
+                    "/system\n/ollama\n/llamacpp\n/refresh\n/back",
                     id="llm-command-help",
                     classes="llm-summary-panel",
                 )
@@ -1404,6 +1406,9 @@ class LlmScreen(Screen):
         if command == "/ollama":
             self.app.push_screen(FrameworkDetailScreen("ollama"))
             status.update("Opened ollama")
+        elif command in {"/system", "/svc", "/service"}:
+            self.app.push_screen(SystemScreen())
+            status.update("Opened system")
         elif command in {"/llamacpp", "/llama.cpp", "/llama"}:
             self.app.push_screen(FrameworkDetailScreen("llama.cpp"))
             status.update("Opened llama.cpp")
@@ -1411,7 +1416,7 @@ class LlmScreen(Screen):
             self.action_refresh_frameworks()
             status.update("Refreshed framework summaries")
         elif command in {"/back", "/home", "/q", "/quit", "/exit"}:
-            self.app.pop_screen()
+            self.app.exit()
         elif command:
             status.update(f"Unknown command: {command}")
 
@@ -1427,4 +1432,4 @@ class LlmScreen(Screen):
         self.notify(result.message if result.ok else f"Error: {result.error}", severity="information" if result.ok else "error")
 
     def action_pop_screen(self) -> None:
-        self.app.pop_screen()
+        self.app.exit()

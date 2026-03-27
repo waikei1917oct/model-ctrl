@@ -5,7 +5,8 @@ import argparse
 import json
 import os
 import sys
-import time
+import urllib.error
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -35,29 +36,56 @@ def main() -> None:
     sub.add_parser("status", help="Print current LLM status as JSON")
     daemon = sub.add_parser("daemon", help="Run the standalone LLM daemon loop")
     daemon.add_argument("--once", action="store_true", help="Run one daemon cycle only")
+    service = sub.add_parser("service", help="Manage model-ctrl systemd service")
+    service.add_argument("action", choices=["install", "uninstall", "start", "stop", "restart", "status"])
 
     args = parser.parse_args()
 
-    if args.command == "tui":
+    if args.command in {None, "tui"}:
         from tui.app import run_tui
 
         run_tui()
         return
 
-    from system.system import System
+    from model_ctrl import ModelCtrl
 
-    system = System()
+    model_ctrl = ModelCtrl()
     if args.command == "interactive":
-        system.llm.run_interactive()
+        model_ctrl.run_interactive()
     elif args.command == "status":
-        system.print_status()
+        port = model_ctrl.dir_repo.get_api_port()
+        url = f"http://127.0.0.1:{port}/status"
+        try:
+            with urllib.request.urlopen(url, timeout=2) as response:
+                print(response.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError):
+            print(json.dumps(model_ctrl.status(), indent=2))
     elif args.command == "daemon":
         if args.once:
-            print(json.dumps(system.llm.run_daemon(), indent=2))
+            print(json.dumps(model_ctrl.status(), indent=2))
             return
-        while True:
-            print(json.dumps(system.llm.run_daemon(), indent=2), flush=True)
-            time.sleep(30)
+        model_ctrl.daemon_run()
+    elif args.command == "service":
+        from service import ModelCtrlService
+
+        svc = ModelCtrlService()
+        if args.action == "install":
+            svc.install()
+            print("model-ctrl service installed and enabled.")
+        elif args.action == "uninstall":
+            svc.uninstall()
+            print("model-ctrl service removed.")
+        elif args.action == "start":
+            svc.start()
+            print("model-ctrl service started.")
+        elif args.action == "stop":
+            svc.stop()
+            print("model-ctrl service stopped.")
+        elif args.action == "restart":
+            svc.restart()
+            print("model-ctrl service restarted.")
+        elif args.action == "status":
+            print(svc.status_json())
     else:
         parser.print_help()
         sys.exit(1)

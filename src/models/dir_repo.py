@@ -74,6 +74,14 @@ class ModelDirRepo:
         data.setdefault("ports", {})[framework_name] = port
         self._save_all(data)
 
+    def get_api_port(self) -> int:
+        return int(self._load_all().get("api_port", 7842))
+
+    def set_api_port(self, port: int) -> None:
+        data = self._load_all()
+        data["api_port"] = int(port)
+        self._save_all(data)
+
     # ------------------------------------------------------------------
     # Default model / profile
     # ------------------------------------------------------------------

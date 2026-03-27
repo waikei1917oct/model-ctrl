@@ -1,25 +1,59 @@
 # model-ctrl
 
-Standalone LLM management extracted from `claw-ctrl`.
+`model-ctrl` is a local model runtime control plane extracted from a larger internal project.
 
-## Included
+It is intended to manage local LLM serving backends and expose a stable control surface for:
 
-- `llm_management` module
-- standalone CLI entrypoint at `src/main.py`
-- standalone Textual wrapper for the LLM TUI
+- model runtime discovery
+- backend lifecycle management
+- model run configuration
+- resource-aware orchestration
+- local API/TUI based operations
 
-## Commands
+## Current Scope
 
-```bash
-python3 src/main.py status
-python3 src/main.py interactive llm
-python3 src/main.py daemon --once
-python3 src/main.py tui
+This repository is focused on **local model infrastructure management**, not workflow orchestration.
+
+Planned responsibilities include:
+
+- managing frameworks such as `llama.cpp` and `Ollama`
+- tracking model directories and run profiles
+- starting/stopping local inference backends
+- exposing status through an API layer
+- supporting operator-facing TUI workflows
+
+## Non-Goals
+
+`model-ctrl` does **not** aim to be:
+
+- a general-purpose agent framework
+- a prompt orchestration system
+- a workflow engine
+- a replacement for OpenClaw
+
+Those concerns should live in separate orchestration or application layers.
+
+## Repository Layout
+
+```text
+src/
+  api/             HTTP/API layer
+  common/          shared helpers / common types
+  frameworks/      backend framework integrations
+  models/          model/runtime domain objects
+  tui/             operator UI
+  model_ctrl.py    top-level control surface
+  service.py       service/bootstrap layer
+  resource_manager.py
 ```
 
-## Notes
+## Development Status
 
-- Runtime config now writes to `~/.model-ctrl/llm_dirs.json`.
-- Legacy config under `~/.claw-ctrl/` is still read as fallback.
-- This extraction keeps the original `llm_management` package name to minimize code churn.
-- OpenClaw integration has been removed from this project.
+This project is currently under active extraction / refactoring.
+
+Public documentation is intentionally minimal until the module boundaries settle.
+Developer-oriented notes are kept out of the published README.
+
+## License
+
+TBD

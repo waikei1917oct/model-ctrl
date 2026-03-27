@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from llm_management.entities import ModelRunConfig, ModelRunProfile
-from llm_management.model_dir_repo import ModelDirRepo
+from models.entities import ModelRunConfig, ModelRunProfile
+from models.dir_repo import ModelDirRepo
 
 _CONFIG_HOME = Path.home() / ".model-ctrl"
 _LEGACY_CONFIG_HOME = Path.home() / ".claw-ctrl"

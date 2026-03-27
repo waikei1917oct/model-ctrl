@@ -10,7 +10,7 @@ import urllib.error
 from pathlib import Path
 from typing import Callable
 
-from llm_management.entities import LlmFrameworkEntity, ModelEntity
+from models.entities import LlmFrameworkEntity, ModelEntity
 
 _DEFAULT_GGUF_DIR = Path("/root/models/gguf")
 
@@ -430,8 +430,8 @@ class LlamaCpp:
     """
 
     def __init__(self, dir_repo, config_repo) -> None:
-        from llm_management.model_dir_repo import ModelDirRepo
-        from llm_management.model_run_config_repo import ModelRunConfigRepo
+        from models.dir_repo import ModelDirRepo
+        from models.run_config_repo import ModelRunConfigRepo
 
         self._impl = LlamaCppAdapter()
         self._dir_repo: ModelDirRepo = dir_repo

@@ -1,41 +1,45 @@
 from __future__ import annotations
 
 import re
+import signal
 import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from llm_management.hub import LlmFrameworkHub
-from llm_management.model_run_config_repo import ModelRunConfigRepo
-from llm_management.model_dir_repo import ModelDirRepo
-from system.action_result import ActionResult
+from api.server import ApiServer
+from common.action_result import ActionResult
+from frameworks.hub import LlmHub
+from models.dir_repo import ModelDirRepo
+from models.run_config_repo import ModelRunConfigRepo
+from resource_manager import ResourceManager
 
 if TYPE_CHECKING:
-    from llm_management.entities import ModelEntity, ModelInstanceEntity, ModelRunProfile
+    from models.entities import ModelEntity, ModelInstanceEntity, ModelRunProfile
 
 
-class LlmManagement:
-    """Public API facade for the LLM management module.
-
-    Holds persistent, stateful instances for each framework:
-      - self.llama_cpp: LlamaCpp  — local llama.cpp server management
-      - self.ollama: Ollama       — local Ollama server management
-
-    Also keeps self.hub for backward compat with TUI code.
-    """
+class ModelCtrl:
+    """Top-level singleton process for model-ctrl."""
 
     def __init__(self) -> None:
-        self._dir_repo = ModelDirRepo()
+        self.dir_repo = ModelDirRepo()
         self.run_config_repo = ModelRunConfigRepo()
-        self.hub = LlmFrameworkHub()  # backward compat for TUI
+        self.resources = ResourceManager()
+        self.hub = LlmHub(
+            dir_repo=self.dir_repo,
+            config_repo=self.run_config_repo,
+            resources=self.resources,
+        )
         self._prev_running: dict[str, bool] = {}
+        self._api_server: ApiServer | None = None
 
         # Persistent stateful instances
-        from llm_management.llama_cpp import LlamaCpp
-        from llm_management.ollama import Ollama
-        self.llama_cpp = LlamaCpp(dir_repo=self._dir_repo, config_repo=self.run_config_repo)
-        self.ollama = Ollama(dir_repo=self._dir_repo)
+        from frameworks.llama_cpp.llama_cpp import LlamaCpp
+        from frameworks.ollama.ollama import Ollama
+
+        self.llama_cpp = LlamaCpp(dir_repo=self.dir_repo, config_repo=self.run_config_repo)
+        self.ollama = Ollama(dir_repo=self.dir_repo)
 
     # ------------------------------------------------------------------
     # Refresh (new API — used by daemon)
@@ -49,6 +53,7 @@ class LlmManagement:
     def run_daemon(self) -> dict:
         """Run one LLM daemon cycle and return serialized state."""
         self.refresh_all()
+        self.resources.refresh()
         auto_stopped = self._enforce_exclusivity_after_refresh()
         lc = self.llama_cpp
         ol = self.ollama
@@ -74,6 +79,37 @@ class LlmManagement:
             "auto_stopped": auto_stopped,
         }
 
+    def start_api_server(self) -> ApiServer:
+        if self._api_server is None:
+            self._api_server = ApiServer(self, port=self.dir_repo.get_api_port())
+            self._api_server.start()
+        return self._api_server
+
+    def status(self) -> dict:
+        daemon_state = self.run_daemon()
+        return {
+            "frameworks": daemon_state["state"],
+            "resources": self.resources.get_summary(),
+        }
+
+    def daemon_run(self, interval: int = 30) -> None:
+        self.start_api_server()
+        running = True
+
+        def _stop(sig, frame):
+            nonlocal running
+            running = False
+
+        signal.signal(signal.SIGTERM, _stop)
+        signal.signal(signal.SIGINT, _stop)
+
+        while running:
+            print(self.status(), flush=True)
+            time.sleep(interval)
+
+        if self._api_server is not None:
+            self._api_server.stop()
+
     # ------------------------------------------------------------------
     # VRAM check (callable by any module)
     # ------------------------------------------------------------------
@@ -84,7 +120,7 @@ class LlmManagement:
 
         Returns dict with used_mb, total_mb, free_mb, or {} if unavailable.
         """
-        from llm_management.llama_cpp import check_vram
+        from frameworks.llama_cpp.llama_cpp import check_vram
         return check_vram()
 
     # ------------------------------------------------------------------
@@ -135,7 +171,7 @@ class LlmManagement:
         if model is None:
             raise ValueError(f"Model '{model_name}' not found")
 
-        from llm_management.entities import ModelInstanceEntity
+        from models.entities import ModelInstanceEntity
 
         cfg = self.run_config_repo.get(model.name)
         return ModelInstanceEntity(
@@ -243,7 +279,7 @@ class LlmManagement:
 
     def restore_server_default(self) -> bool:
         """Restore llama.cpp to the configured default model + profile."""
-        default = self._dir_repo.get_default("llama.cpp")
+        default = self.dir_repo.get_default("llama.cpp")
         model_name = default.get("model")
         profile_name = default.get("profile")
         if not model_name or not profile_name:
@@ -293,7 +329,7 @@ class LlmManagement:
                 )
                 if fw.active_model:
                     items.append(f"active: {fw.active_model}")
-            default = self._dir_repo.get_default("llama.cpp")
+            default = self.dir_repo.get_default("llama.cpp")
             if default.get("model"):
                 items.append(
                     f"default llama.cpp: {default.get('model')} / {default.get('profile', '-')}"
@@ -314,41 +350,7 @@ class LlmManagement:
             }
 
     def get_host_summary(self) -> dict:
-        cpu_model = self._read_cpu_model()
-        cpu_freq = self._read_cpu_freq()
-        cpu_temp = self._read_cpu_temp()
-        mem = self._read_memory_usage()
-        gpus = self._read_gpu_status()
-
-        items = [
-            f"cpu: {cpu_model}",
-            f"cpu freq: {cpu_freq}",
-            f"cpu temp: {cpu_temp}",
-            f"memory: {mem}",
-        ]
-        if gpus:
-            items.append("")
-            items.append("gpus:")
-            for gpu in gpus:
-                items.append(
-                    f"gpu{gpu['index']}: {gpu['name']}"
-                )
-                items.append(
-                    f"load {gpu['utilization']} | temp {gpu['temperature']} | vram {gpu['memory_used']} / {gpu['memory_total']} ({gpu['memory_percent']})"
-                )
-        else:
-            items.append("")
-            items.append("gpus: not available")
-
-        return {
-            "title": "System",
-            "cpu_model": cpu_model,
-            "cpu_freq": cpu_freq,
-            "cpu_temp": cpu_temp,
-            "memory": mem,
-            "gpus": gpus,
-            "items": items,
-        }
+        return self.resources.get_summary()
 
     def run_action(self, action: str, args: dict | None = None) -> ActionResult:
         args = args or {}
@@ -359,7 +361,7 @@ class LlmManagement:
                     "frameworks": self.hub.list_all(),
                     "host_summary": self.get_host_summary(),
                     "all_run_configs": self.run_config_repo.load_all(),
-                    "llamacpp_default": self._dir_repo.get_default("llama.cpp"),
+                    "llamacpp_default": self.dir_repo.get_default("llama.cpp"),
                 })
 
             if action == "get_framework":
@@ -370,7 +372,7 @@ class LlmManagement:
                 return ActionResult.success(data={
                     "framework": framework,
                     "all_run_configs": self.run_config_repo.load_all(),
-                    "llamacpp_default": self._dir_repo.get_default("llama.cpp"),
+                    "llamacpp_default": self.dir_repo.get_default("llama.cpp"),
                 })
 
             if action == "start_framework":
@@ -390,7 +392,7 @@ class LlmManagement:
                 model_name = args["model_name"]
                 if framework_name != "ollama":
                     return ActionResult.failure("Pull is only supported for ollama")
-                from llm_management.ollama import OllamaAdapter
+                from frameworks.ollama.ollama import OllamaAdapter
                 OllamaAdapter().pull_model(model_name)
                 self.hub.refresh_all()
                 return ActionResult.success(f"Pulled {model_name}")
@@ -405,7 +407,7 @@ class LlmManagement:
                     return ActionResult.failure(f"Unknown framework: {args['framework_name']}")
                 new_port = int(args["port"])
                 framework.set_port(new_port)
-                self._dir_repo.set_port(framework.name, new_port)
+                self.dir_repo.set_port(framework.name, new_port)
                 return ActionResult.success(f"Port changed to {new_port}", {"framework": framework})
 
             if action == "set_model_dir":
@@ -457,7 +459,7 @@ class LlmManagement:
                 return ActionResult.success(data={"instance": instance, "config": cfg})
 
             if action == "save_model_profile":
-                from llm_management.entities import ModelRunProfile
+                from models.entities import ModelRunProfile
                 payload = args["profile"]
                 profile = ModelRunProfile(
                     name=payload["name"],
@@ -549,7 +551,7 @@ class LlmManagement:
         return None
 
     def _get_llamacpp_default_target(self) -> dict | None:
-        saved = self._dir_repo.get_default("llama.cpp")
+        saved = self.dir_repo.get_default("llama.cpp")
         model_name = saved.get("model")
         profile_name = saved.get("profile")
         if not model_name or not profile_name:
@@ -579,7 +581,7 @@ class LlmManagement:
         persist_default: bool,
         progress_cb=None,
     ) -> None:
-        from llm_management.llama_cpp import wait_for_vram_clear
+        from frameworks.llama_cpp.llama_cpp import wait_for_vram_clear
 
         def _progress(message: str) -> None:
             if progress_cb:
@@ -606,7 +608,7 @@ class LlmManagement:
             restart_service=False,
         )
         if persist_default:
-            self._dir_repo.set_default("llama.cpp", model_name, profile.name)
+            self.dir_repo.set_default("llama.cpp", model_name, profile.name)
 
         _progress("Starting llama.cpp server ...")
         entity = self.hub.get("llama.cpp")
@@ -762,7 +764,7 @@ class LlmManagement:
     def _restart_default_profile_if_selected(self, model_name: str, profile_name: str, model_path: str | None) -> None:
         if not model_path:
             return
-        saved = self._dir_repo.get_default("llama.cpp")
+        saved = self.dir_repo.get_default("llama.cpp")
         if not saved or saved.get("model") != model_name:
             return
         cfg = self.run_config_repo.get(model_name)
@@ -799,7 +801,7 @@ class LlmManagement:
             return ActionResult.failure(f"Profile '{profile_name}' not found")
         extra_args = cfg.extra_args or []
 
-        from llm_management.llama_cpp import benchmark_profile, test_profile_load, tool_call_profile_test
+        from frameworks.llama_cpp.llama_cpp import benchmark_profile, test_profile_load, tool_call_profile_test
 
         for fw_name, entity in list(self.hub.entities.items()):
             if entity.is_running:
@@ -866,7 +868,7 @@ class LlmManagement:
                 ),
             },
         )
-        self._dir_repo.set_default("llama.cpp", model_name, profile.name)
+        self.dir_repo.set_default("llama.cpp", model_name, profile.name)
         return True
 
     def start(self, name: str) -> None:

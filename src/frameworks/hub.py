@@ -5,10 +5,10 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from llm_management.entities import LlmFrameworkEntity
-from llm_management.ollama import OllamaAdapter, get_live_storage_dir
-from llm_management.llama_cpp import LlamaCppAdapter
-from llm_management.model_dir_repo import ModelDirRepo
+from models.entities import LlmFrameworkEntity
+from frameworks.ollama.ollama import OllamaAdapter, get_live_storage_dir
+from frameworks.llama_cpp.llama_cpp import LlamaCppAdapter
+from models.dir_repo import ModelDirRepo
 
 _DEFAULT_PORTS = {
     "ollama": 11434,
@@ -16,11 +16,11 @@ _DEFAULT_PORTS = {
 }
 
 
-class LlmFrameworkHub:
+class LlmHub:
     """Central hub for managing multiple LLM framework instances."""
 
-    def __init__(self) -> None:
-        self._dir_repo = ModelDirRepo()
+    def __init__(self, dir_repo: ModelDirRepo | None = None, config_repo=None, resources=None) -> None:
+        self._dir_repo = dir_repo or ModelDirRepo()
         saved_dirs = self._dir_repo.load()
 
         self.entities: dict[str, LlmFrameworkEntity] = {

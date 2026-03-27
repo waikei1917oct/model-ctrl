@@ -181,7 +181,7 @@ class OllamaAdapter:
             pass
 
     def list_models(self) -> list:
-        from llm_management.entities import ModelEntity
+        from models.entities import ModelEntity
         models: list[ModelEntity] = []
         try:
             result = subprocess.run(
@@ -307,7 +307,7 @@ class Ollama:
             self.models = []
 
     def start(self) -> None:
-        from llm_management.entities import LlmFrameworkEntity
+        from models.entities import LlmFrameworkEntity
         entity = LlmFrameworkEntity(
             name="ollama", port=self.port, model_dir=self.model_dir,
         )

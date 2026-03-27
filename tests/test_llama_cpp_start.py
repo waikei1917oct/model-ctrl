@@ -17,8 +17,8 @@ import pytest
 # Make src/ importable without installing the package
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from llm_management.entities import LlmFrameworkEntity, ModelRunProfile  # noqa: E402
-from llm_management.llama_cpp import LlamaCppAdapter      # noqa: E402
+from models.entities import LlmFrameworkEntity, ModelRunProfile  # noqa: E402
+from frameworks.llama_cpp.llama_cpp import LlamaCppAdapter      # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -75,7 +75,7 @@ class TestStartServiceFile:
     def test_missing_service_file_raises_file_not_found(self):
         """start() raises FileNotFoundError when the service file does not exist."""
         adapter = LlamaCppAdapter()
-        with patch("llm_management.llama_cpp._SERVICE_FILE",
+        with patch("frameworks.llama_cpp.llama_cpp._SERVICE_FILE",
                    Path("/nonexistent/llama-cpp.service")):
             with pytest.raises(FileNotFoundError, match="Service file not found"):
                 adapter.start(_entity())
@@ -83,7 +83,7 @@ class TestStartServiceFile:
     def test_missing_service_file_does_not_call_systemctl(self):
         """start() must not invoke systemctl when the service file is absent."""
         adapter = LlamaCppAdapter()
-        with patch("llm_management.llama_cpp._SERVICE_FILE",
+        with patch("frameworks.llama_cpp.llama_cpp._SERVICE_FILE",
                    Path("/nonexistent/llama-cpp.service")):
             with patch("subprocess.run") as mock_run:
                 with pytest.raises(FileNotFoundError):
@@ -103,7 +103,7 @@ class TestStartRequiresModel:
         svc = tmp_path / "llama-cpp.service"
         svc.write_text(_svc_bare())
         adapter = LlamaCppAdapter()
-        with patch("llm_management.llama_cpp._SERVICE_FILE", svc):
+        with patch("frameworks.llama_cpp.llama_cpp._SERVICE_FILE", svc):
             with pytest.raises(RuntimeError, match="-m"):
                 adapter.start(_entity())
 
@@ -112,7 +112,7 @@ class TestStartRequiresModel:
         svc = tmp_path / "llama-cpp.service"
         svc.write_text(_svc_bare())
         adapter = LlamaCppAdapter()
-        with patch("llm_management.llama_cpp._SERVICE_FILE", svc):
+        with patch("frameworks.llama_cpp.llama_cpp._SERVICE_FILE", svc):
             with pytest.raises(RuntimeError, match="Default"):
                 adapter.start(_entity())
 
@@ -121,7 +121,7 @@ class TestStartRequiresModel:
         svc = tmp_path / "llama-cpp.service"
         svc.write_text(_svc_bare())
         adapter = LlamaCppAdapter()
-        with patch("llm_management.llama_cpp._SERVICE_FILE", svc):
+        with patch("frameworks.llama_cpp.llama_cpp._SERVICE_FILE", svc):
             with patch("subprocess.run") as mock_run:
                 with pytest.raises(RuntimeError):
                     adapter.start(_entity())
@@ -139,7 +139,7 @@ class TestStartRequiresModel:
         svc = tmp_path / "llama-cpp.service"
         svc.write_text(_svc_with_model())
         adapter = LlamaCppAdapter()
-        with patch("llm_management.llama_cpp._SERVICE_FILE", svc):
+        with patch("frameworks.llama_cpp.llama_cpp._SERVICE_FILE", svc):
             with patch("subprocess.run", side_effect=_mock_run_ok):
                 # No orphans, so no RuntimeError from post-start check
                 adapter.start(_entity())
@@ -158,7 +158,7 @@ class TestUpdateServiceExecStart:
         svc = tmp_path / "llama-cpp.service"
         svc.write_text(_svc_bare(port))
         adapter = LlamaCppAdapter()
-        with patch("llm_management.llama_cpp._SERVICE_FILE", svc):
+        with patch("frameworks.llama_cpp.llama_cpp._SERVICE_FILE", svc):
             with patch("subprocess.run", side_effect=_mock_run_ok):
                 adapter.update_service(model_path, _profile(), extra_args or [], port)
         content = svc.read_text()
@@ -213,7 +213,7 @@ class TestUpdateServiceExecStart:
 class TestGetServiceModelPath:
     def test_returns_none_when_no_service_file(self):
         adapter = LlamaCppAdapter()
-        with patch("llm_management.llama_cpp._SERVICE_FILE",
+        with patch("frameworks.llama_cpp.llama_cpp._SERVICE_FILE",
                    Path("/nonexistent/llama-cpp.service")):
             assert adapter._get_service_model_path() is None
 
@@ -221,7 +221,7 @@ class TestGetServiceModelPath:
         svc = tmp_path / "llama-cpp.service"
         svc.write_text(_svc_bare())
         adapter = LlamaCppAdapter()
-        with patch("llm_management.llama_cpp._SERVICE_FILE", svc):
+        with patch("frameworks.llama_cpp.llama_cpp._SERVICE_FILE", svc):
             assert adapter._get_service_model_path() is None
 
     def test_returns_model_path_when_present(self, tmp_path):
@@ -229,5 +229,5 @@ class TestGetServiceModelPath:
         svc = tmp_path / "llama-cpp.service"
         svc.write_text(_svc_with_model(model))
         adapter = LlamaCppAdapter()
-        with patch("llm_management.llama_cpp._SERVICE_FILE", svc):
+        with patch("frameworks.llama_cpp.llama_cpp._SERVICE_FILE", svc):
             assert adapter._get_service_model_path() == model
